@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordResetEmail } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, deleteDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, memoryLocalCache, collection, doc, setDoc, deleteDoc, onSnapshot, getDocsFromServer } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 
 {
 /* ---------- utilitários ---------- */
@@ -133,7 +133,8 @@ function iniciar(c) {
   try {
     const fb = initializeApp(c);
     auth = getAuth(fb);
-    db = initializeFirestore(fb, { localCache: persistentLocalCache() });
+    try { db = initializeFirestore(fb, { localCache: persistentLocalCache(), experimentalForceLongPolling: true }); }
+    catch { db = initializeFirestore(fb, { localCache: memoryLocalCache(), experimentalForceLongPolling: true }); }
   } catch { LS.del('vs_fb'); telaSetup('Essa configuração não funcionou. Cole de novo.'); return; }
   onAuthStateChanged(auth, u => {
     unsubs.forEach(f => f()); unsubs = [];
@@ -142,28 +143,46 @@ function iniciar(c) {
   });
 }
 
+const COLS = { clientes: 'clientes', agenda: 'agenda', lancamentos: 'lanc' };
+function msgErro(e) {
+  const c = (e && e.code) || '';
+  if (c.includes('permission-denied')) return 'Sem permissão no banco: as regras do Firestore não foram publicadas ou o e-mail nelas está diferente do login. (permission-denied)';
+  if (c.includes('not-found') || c.includes('failed-precondition')) return 'O banco de dados não foi encontrado. Confira se o Firestore foi criado com o ID (default). (' + c + ')';
+  if (c.includes('unavailable')) return 'Sem conexão com o banco agora. O que você salvar fica no aparelho e sincroniza quando a internet voltar. (unavailable)';
+  if (c.includes('unauthenticated')) return 'Sua sessão expirou. Saia e entre de novo. (unauthenticated)';
+  return 'Não consegui falar com o banco. Código: ' + (c || (e && e.message) || 'desconhecido');
+}
+async function checarServidor() {
+  if (!S.user) return;
+  try {
+    const snaps = await Promise.all(Object.keys(COLS).map(c => getDocsFromServer(collection(db, c))));
+    Object.values(COLS).forEach((key, i) => { S[key] = snaps[i].docs.map(d => ({ ...d.data(), id: d.id })); });
+    S.pronto = true; S.erro = ''; clearTimeout(timer);
+  } catch (e) { S.erro = msgErro(e); }
+  render();
+}
+let poll;
 function assinar() {
   S.pronto = false; S.erro = '';
-  clearTimeout(timer);
-  timer = setTimeout(() => { if (!S.pronto) { S.erro = 'Sem conexão com o banco agora. O que você salvar fica no aparelho e sincroniza quando a internet voltar.'; render(); } }, 10000);
-  const map = { clientes: 'clientes', agenda: 'agenda', lancamentos: 'lanc' };
-  for (const [col, key] of Object.entries(map)) {
+  clearTimeout(timer); clearInterval(poll);
+  timer = setTimeout(() => { if (!S.pronto) checarServidor(); }, 6000);
+  for (const [col, key] of Object.entries(COLS)) {
     unsubs.push(onSnapshot(collection(db, col), snap => {
       S[key] = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      if (!snap.metadata.fromCache) { S.pronto = true; clearTimeout(timer); if (S.erro.startsWith('Sem conexão')) S.erro = ''; }
+      if (!snap.metadata.fromCache) { S.pronto = true; clearTimeout(timer); S.erro = ''; }
       render();
-    }, err => {
-      clearTimeout(timer);
-      S.erro = err && err.code === 'permission-denied' ? 'Sem permissão para ler os dados: confira as regras do Firestore (o e-mail do login precisa estar nelas).' : 'Não consegui carregar os dados agora.';
-      render();
-    }));
+    }, err => { clearTimeout(timer); S.erro = msgErro(err); render(); }));
   }
   unsubs.push(onSnapshot(doc(db, 'config', 'empresa'), d => { S.cfg = d.exists() ? d.data() : {}; }, () => { }));
+  checarServidor();
+  poll = setInterval(() => { if (document.visibilityState === 'visible') checarServidor(); }, 30000);
+  unsubs.push(() => clearInterval(poll));
 }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.user && db) checarServidor(); });
 
 function salvar(col, id, data) {
   data.atualizadoEm = Date.now();
-  setDoc(doc(db, col, id), data).catch(e => toast(e && e.code === 'permission-denied' ? 'Sem permissão para salvar' : 'Não salvou, tente de novo'));
+  setDoc(doc(db, col, id), data).then(() => { if (!S.pronto) checarServidor(); }).catch(e => { S.erro = msgErro(e); render(); toast('Não salvou: ' + ((e && e.code) || 'erro')); });
 }
 function excluir(col, id) {
   deleteDoc(doc(db, col, id)).catch(() => toast('Não consegui excluir'));
@@ -410,7 +429,7 @@ function ajustes() {
     <div id="impprev"></div>
     <button class="btn sec" data-a="sair" style="margin-top:22px">Sair desta conta</button>
     ${window.APP_CONFIG && window.APP_CONFIG.firebase ? '' : `<button class="btn lin" data-a="reset" style="margin-top:10px">Trocar banco de dados</button>`}
-    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.1</p>`);
+    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.2</p>`);
 }
 
 function escolhaNovo() {
