@@ -404,9 +404,13 @@ function ajustes() {
       <label class="campo"><span>Nome do titular do Pix</span><input name="titular" value="${h(S.cfg.titular)}"></label>
       <button class="btn">Salvar</button>
     </form>
+    <h2>Importar dados</h2>
+    <p class="nota" style="margin-top:-4px">Escolha um arquivo de importação (.json) preparado para o app. Clientes com o mesmo nome não são duplicados.</p>
+    <label class="btn sec" style="position:relative;overflow:hidden">Escolher arquivo<input type="file" id="fimport" style="position:absolute;inset:0;opacity:0;font-size:16px"></label>
+    <div id="impprev"></div>
     <button class="btn sec" data-a="sair" style="margin-top:22px">Sair desta conta</button>
     ${window.APP_CONFIG && window.APP_CONFIG.firebase ? '' : `<button class="btn lin" data-a="reset" style="margin-top:10px">Trocar banco de dados</button>`}
-    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.0</p>`);
+    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.1</p>`);
 }
 
 function escolhaNovo() {
@@ -417,6 +421,58 @@ function escolhaNovo() {
       <button data-a="novoCliente">${ICON.user} Cliente</button>
     </div>`);
 }
+
+/* ---------- importação ---------- */
+let IMP = null;
+const normNome = n => String(n || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function lerImport(texto) {
+  const j = JSON.parse(texto);
+  if (!j || j.tipo !== 'vs-gestao-import') throw new Error('formato');
+  const arr = v => Array.isArray(v) ? v : [];
+  return { clientes: arr(j.clientes), lancamentos: arr(j.lancamentos), agenda: arr(j.agenda), titulo: String(j.titulo || 'Importação') };
+}
+function previaImport() {
+  const box = $('#impprev'); if (!box || !IMP) return;
+  const existentes = new Set(S.clientes.map(c => normNome(c.nome)));
+  const novos = IMP.clientes.filter(c => !existentes.has(normNome(c.nome))).length;
+  const total = IMP.lancamentos.reduce((a, l) => a + (+l.valor || 0), 0);
+  box.innerHTML = `<div class="stats" style="grid-template-columns:1fr"><div><span>${h(IMP.titulo)}</span>
+    <b>${IMP.lancamentos.length} lançamento${IMP.lancamentos.length === 1 ? '' : 's'} · ${money(total)}</b>
+    <span>${novos} cliente${novos === 1 ? '' : 's'} novo${novos === 1 ? '' : 's'}${IMP.clientes.length - novos ? ` · ${IMP.clientes.length - novos} já cadastrado${IMP.clientes.length - novos === 1 ? '' : 's'}` : ''} · ${IMP.agenda.length} compromisso${IMP.agenda.length === 1 ? '' : 's'}</span></div></div>
+    <button class="btn rec2" data-a="importar">Importar agora</button>`;
+}
+function executarImport() {
+  if (!IMP) return;
+  const porNome = new Map(S.clientes.map(c => [normNome(c.nome), c.id]));
+  const ref = {};
+  IMP.clientes.forEach(c => {
+    const nome = String(c.nome || '').trim(); if (!nome) return;
+    const existe = porNome.get(normNome(nome));
+    if (existe) { ref[c.ref] = existe; return; }
+    const id = String(c.id || novoId()).replace(/[^\w-]/g, '');
+    ref[c.ref] = id; porNome.set(normNome(nome), id);
+    salvar('clientes', id, { nome, contato: String(c.contato || ''), telefone: String(c.telefone || ''), instagram: String(c.instagram || ''), tipo: c.tipo === 'mensal' ? 'mensal' : 'avulso', valor: +c.valor || 0, dia: Math.min(31, Math.max(1, parseInt(c.dia) || 10)), obs: String(c.obs || '') });
+  });
+  const ok = d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ''));
+  IMP.lancamentos.forEach(l => {
+    if (!ok(l.venc)) return;
+    const cid = ref[l.clienteRef] || '';
+    const id = l.mensalidade && cid ? `m-${cid}-${l.mensalidade}` : String(l.id || novoId()).replace(/[^\w-]/g, '');
+    salvar('lancamentos', id, { desc: String(l.desc || ''), clienteId: cid, valor: +l.valor || 0, venc: l.venc, pago: !!l.pago, pagoEm: l.pago ? (ok(l.pagoEm) ? l.pagoEm : l.venc) : '', forma: String(l.forma || ''), obs: String(l.obs || '') });
+  });
+  IMP.agenda.forEach(e => {
+    if (!ok(e.data)) return;
+    const id = String(e.id || novoId()).replace(/[^\w-]/g, '');
+    salvar('agenda', id, { titulo: String(e.titulo || ''), tipo: TIPOS[e.tipo] ? e.tipo : 'outro', clienteId: ref[e.clienteRef] || '', data: e.data, hora: String(e.hora || ''), local: String(e.local || ''), notas: String(e.notas || ''), serie: '', feito: false });
+  });
+  toast(`Importado: ${IMP.lancamentos.length} lançamentos`);
+  IMP = null; fechar();
+}
+sheet.addEventListener('change', ev => {
+  if (ev.target.id !== 'fimport') return;
+  const f = ev.target.files && ev.target.files[0]; if (!f) return;
+  f.text().then(t => { IMP = lerImport(t); previaImport(); }).catch(() => { IMP = null; toast('Esse arquivo não é uma importação do app'); });
+});
 
 /* ---------- eventos ---------- */
 document.addEventListener('click', ev => {
@@ -464,6 +520,7 @@ document.addEventListener('click', ev => {
       if (b.dataset.ok) { excluir(b.dataset.col, id); fechar(); toast('Excluído'); }
       else { b.dataset.ok = '1'; b.textContent = 'Toque de novo para confirmar'; b.classList.add('rec2'); b.classList.remove('lin'); }
       break;
+    case 'importar': executarImport(); break;
     case 'sair': fechar(); signOut(auth); break;
     case 'reset': LS.del('vs_fb'); fechar(); signOut(auth).finally(() => location.reload()); break;
   }
