@@ -1,0 +1,17 @@
+{
+  "name": "VS Gestão · Vinicius Souza",
+  "short_name": "VS Gestão",
+  "description": "Agenda, faturamento e clientes da Vinicius Souza · Videomaker Mobile",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f2f5",
+  "theme_color": "#141216",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

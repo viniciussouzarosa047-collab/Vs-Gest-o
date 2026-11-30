@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Só o login da empresa pode ler e gravar.
+    // Troque o e-mail abaixo pelo e-mail do login que você criou no Firebase.
+    function loginDaEmpresa() {
+      return request.auth != null
+        && request.auth.token.email in ['SEU-EMAIL-AQUI@gmail.com'];
+    }
+
+    match /{document=**} {
+      allow read, write: if loginDaEmpresa();
+    }
+  }
+}

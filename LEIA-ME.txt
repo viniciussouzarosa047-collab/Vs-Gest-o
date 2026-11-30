@@ -1,0 +1,87 @@
+VS GESTÃO · Agenda, Faturamento e Clientes
+Vinicius Souza · Videomaker Mobile
+==========================================
+
+O app fica com ícone na tela de início do iPhone, abre em tela cheia e
+funciona sem internet (sincroniza quando a conexão volta). Você e a outra
+pessoa entram com o MESMO login e veem as mesmas informações em tempo real.
+
+Custo: zero (plano gratuito do Firebase e hospedagem gratuita).
+Tempo para configurar: uns 20 minutos, uma vez só.
+
+
+PARTE 1 · CRIAR O BANCO DE DADOS (Firebase, do Google)
+-------------------------------------------------------
+1. Acesse console.firebase.google.com e entre com sua conta Google.
+2. Toque em "Criar projeto". Dê um nome (ex.: vs-gestao). Pode desativar o
+   Google Analytics.
+3. Login da empresa:
+   - Menu "Authentication" > "Começar" > "E-mail/senha" > Ativar > Salvar.
+   - Aba "Usuários" > "Adicionar usuário": coloque o e-mail e a senha que
+     vocês dois vão usar (ex.: o e-mail da empresa).
+4. Banco de dados:
+   - Menu "Firestore Database" > "Criar banco de dados".
+   - Local: southamerica-east1 (São Paulo). Modo: produção.
+   - Abra a aba "Regras", apague o que estiver lá e cole o conteúdo do
+     arquivo firestore.rules (que está nesta pasta).
+   - Troque SEU-EMAIL-AQUI@gmail.com pelo e-mail do login do passo 3.
+   - Toque em "Publicar".
+5. Chave do app:
+   - Engrenagem (Configurações do projeto) > "Seus apps" > ícone </> (Web).
+   - Dê um apelido (ex.: app) e registre. NÃO precisa marcar Hosting.
+   - Copie o bloco "const firebaseConfig = { ... }". Guarde, vai usar na Parte 3.
+
+
+PARTE 2 · COLOCAR O APP NO AR (escolha um jeito)
+------------------------------------------------
+JEITO A · Pelo computador (mais rápido)
+  1. Acesse app.netlify.com/drop e crie uma conta grátis.
+  2. Arraste a PASTA inteira do app para a página.
+  3. Ele te dá um endereço, tipo https://nome-aleatorio.netlify.app
+
+JEITO B · Só pelo iPhone (GitHub Pages)
+  1. Descompacte o .zip no app Arquivos (toque nele).
+  2. Crie uma conta em github.com e um repositório novo, público
+     (ex.: vs-gestao).
+  3. No repositório: "Add file" > "Upload files" > selecione TODOS os
+     arquivos da pasta > "Commit changes".
+  4. Settings > Pages > Branch: main / (root) > Save.
+  5. Em 1 ou 2 minutos o endereço fica pronto:
+     https://SEU-USUARIO.github.io/vs-gestao/
+
+Depois, no Firebase: Authentication > Configurações > Domínios autorizados >
+Adicionar domínio > coloque o domínio do seu endereço
+(ex.: nome-aleatorio.netlify.app ou seu-usuario.github.io).
+
+
+PARTE 3 · INSTALAR NOS DOIS iPHONES
+-----------------------------------
+1. Abra o endereço no SAFARI (tem que ser o Safari).
+2. Toque em Compartilhar (quadrado com seta) > "Adicionar à Tela de Início".
+3. Abra o app pelo ícone novo "VS Gestão".
+4. Na primeira vez ele pede a configuração: cole o bloco firebaseConfig
+   da Parte 1, passo 5.
+5. Entre com o e-mail e a senha da empresa. Pronto.
+
+Dica: se você colar o firebaseConfig dentro do arquivo config.js ANTES de
+subir o app (Parte 2), ninguém precisa colar nada no iPhone, é só fazer login.
+
+
+O QUE O APP FAZ
+---------------
+Início       Recebido no mês, a receber, atrasado, próximos compromissos e
+             cobranças em aberto.
+Agenda       Gravações, edições, artes, entregas e reuniões, com cliente,
+             horário e local. Pode repetir toda semana. Marca como feito.
+Clientes     Cadastro com WhatsApp, Instagram, pacote mensal (valor e dia de
+             vencimento). Ficha do cliente com total recebido, em aberto,
+             próximos compromissos e histórico.
+Faturamento  Lançamentos por mês, gráfico dos últimos 6 meses, botão para
+             gerar as mensalidades de todos os clientes mensais de uma vez,
+             marcar como pago e cobrar pelo WhatsApp com mensagem pronta
+             (com sua chave Pix, que você coloca em Ajustes, na engrenagem).
+             Os serviços da sua tabela (chá revelação, 1 aninho) aparecem como
+             atalho ao lançar uma cobrança.
+
+Segurança: só quem tem o e-mail e a senha da empresa consegue ver ou mudar os
+dados. Para trocar a senha: tela de login > "Esqueci a senha".
