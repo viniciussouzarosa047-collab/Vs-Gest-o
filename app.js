@@ -204,6 +204,41 @@ function render() {
   if (foco) { const el = document.getElementById(foco); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { } } }
 }
 
+function idsCobranca(e) { const c = e.cobrancas || {}; return { ent: c.ent || `ev-${e.id}-ent`, sal: c.sal || `ev-${e.id}-sal` }; }
+function statusEvento(e) {
+  const ids = idsCobranca(e), sal = S.lanc.find(l => l.id === ids.sal), ent = S.lanc.find(l => l.id === ids.ent);
+  if (!sal || sal.pago) return ['Quitado', 'ok'];
+  if (ent && ent.pago) return ['Falta ' + money(sal.valor), atrasado(sal) ? 'atr' : 'warn'];
+  return [atrasado(sal) ? 'Atrasado' : 'A receber', atrasado(sal) ? 'atr' : 'warn'];
+}
+function sincronizarCobranca(eid, e) {
+  const ev = { ...e, id: eid }, ids = idsCobranca(ev);
+  const oldE = S.lanc.find(l => l.id === ids.ent), oldS = S.lanc.find(l => l.id === ids.sal);
+  const total = +e.valorTotal || 0, ent = total > 0 ? Math.min(+e.entrada || 0, total) : 0;
+  const cobr = { ...(e.cobrancas || {}) };
+  if (!(total > 0)) {
+    if (oldE && !oldE.pago) excluir('lancamentos', ids.ent);
+    if (oldS && !oldS.pago) excluir('lancamentos', ids.sal);
+    return cobr;
+  }
+  if (ent > 0) {
+    let idE = ids.ent, prev = oldE;
+    if (!prev) {
+      const solto = S.lanc.find(l => !l.eventoId && l.clienteId && l.clienteId === e.clienteId && /entrada|sinal/i.test(l.desc || '') && Math.abs((+l.valor || 0) - ent) < 0.01);
+      if (solto) { idE = solto.id; prev = solto; }
+    }
+    cobr.ent = idE;
+    const pago = !!e.entradaPaga;
+    salvar('lancamentos', idE, { desc: (prev && prev.desc) || `Entrada · ${e.titulo}`, clienteId: e.clienteId, valor: ent, venc: e.entradaData || hoje(), pago, pagoEm: pago ? ((prev && prev.pagoEm) || e.entradaData || hoje()) : '', forma: (prev && prev.forma) || 'Pix', obs: (prev && prev.obs) || '', eventoId: eid });
+  } else if (oldE && !oldE.pago) { excluir('lancamentos', ids.ent); delete cobr.ent; }
+  const saldo = Math.round((total - ent) * 100) / 100;
+  if (saldo > 0) {
+    cobr.sal = ids.sal;
+    salvar('lancamentos', ids.sal, { desc: ent > 0 ? `Restante · ${e.titulo}` : e.titulo, clienteId: e.clienteId, valor: saldo, venc: e.data, pago: !!(oldS && oldS.pago), pagoEm: (oldS && oldS.pagoEm) || '', forma: (oldS && oldS.forma) || 'Pix', obs: (oldS && oldS.obs) || '', eventoId: eid });
+  } else if (oldS && !oldS.pago) excluir('lancamentos', ids.sal);
+  return cobr;
+}
+
 function itemEvento(e) {
   const t = TIPOS[e.tipo] || TIPOS.outro, c = nomeCli(e.clienteId);
   return `<div class="item ${e.feito ? 'feito' : ''}">
@@ -211,6 +246,7 @@ function itemEvento(e) {
     <button class="tx" data-a="evento" data-id="${h(e.id)}" style="text-align:left;display:flex;gap:12px;align-items:center">
       <span class="hora">${e.hora ? h(e.hora) : '<small>dia todo</small>'}</span>
       <span class="tx"><span class="t">${h(e.titulo)}</span><span class="s"><span class="dot" style="background:${t[1]}"></span> ${t[0]}${c ? ' · ' + h(c) : ''}${e.local ? ' · ' + h(e.local) : ''}</span></span>
+      ${+e.valorTotal > 0 ? (() => { const st = statusEvento(e); return `<span class="v">${money(e.valorTotal)}<small class="${st[1]}">${st[0]}</small></span>`; })() : ''}
     </button></div>`;
 }
 
@@ -327,10 +363,22 @@ function formEvento(e = {}, novo = !e.id) {
     </div>
     <label class="campo"><span>Local</span><input name="local" value="${h(e.local)}" placeholder="Endereço ou nome do lugar"></label>
     <label class="campo"><span>Anotações</span><textarea name="notas" placeholder="Roteiro, equipamentos, contato no local…">${h(e.notas)}</textarea></label>
+    <h2 style="margin-top:20px">Valor do trabalho</h2>
+    <label class="campo"><span>Valor total</span><input name="valorTotal" inputmode="decimal" value="${+e.valorTotal ? h(String(e.valorTotal).replace('.', ',')) : ''}" placeholder="0,00 (deixe vazio se não tiver)"></label>
+    <label class="switch">Teve entrada (sinal)?<input type="checkbox" name="temEntrada" id="temEntrada" ${+e.entrada > 0 ? 'checked' : ''}></label>
+    <div id="entbox" style="${+e.entrada > 0 ? '' : 'display:none'}">
+      <div class="dois">
+        <label class="campo"><span>Valor da entrada</span><input name="entrada" inputmode="decimal" value="${+e.entrada ? h(String(e.entrada).replace('.', ',')) : ''}" placeholder="0,00"></label>
+        <label class="campo"><span>Data da entrada</span><input name="entradaData" type="date" value="${h(e.entradaData || hoje())}"></label>
+      </div>
+      <label class="switch">Entrada já foi paga<input type="checkbox" name="entradaPaga" ${e.entradaPaga === false ? '' : 'checked'}></label>
+    </div>
+    <p class="nota" id="resumoValor"></p>
     ${novo ? `<label class="campo"><span>Repetir</span><select name="repetir"><option value="0">Não repetir</option><option value="4">Toda semana, por 4 semanas</option><option value="8">Toda semana, por 8 semanas</option><option value="12">Toda semana, por 12 semanas</option></select></label>` : `<label class="switch">Feito<input type="checkbox" name="feito" ${e.feito ? 'checked' : ''}></label>`}
     <button class="btn">Salvar</button>
     ${novo ? '' : btnExcluir('agenda', e.id)}
   </form>`);
+  resumoValor();
 }
 
 function formCliente(c = {}) {
@@ -429,7 +477,7 @@ function ajustes() {
     <div id="impprev"></div>
     <button class="btn sec" data-a="sair" style="margin-top:22px">Sair desta conta</button>
     ${window.APP_CONFIG && window.APP_CONFIG.firebase ? '' : `<button class="btn lin" data-a="reset" style="margin-top:10px">Trocar banco de dados</button>`}
-    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.2</p>`);
+    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.3</p>`);
 }
 
 function escolhaNovo() {
@@ -536,7 +584,10 @@ document.addEventListener('click', ev => {
       toast(`${n} mensalidade${n === 1 ? '' : 's'} lançada${n === 1 ? '' : 's'}`); break;
     }
     case 'excluir':
-      if (b.dataset.ok) { excluir(b.dataset.col, id); fechar(); toast('Excluído'); }
+      if (b.dataset.ok) {
+        if (b.dataset.col === 'agenda') { const e = S.agenda.find(x => x.id === id); if (e) { const ids = idsCobranca(e); [ids.ent, ids.sal].forEach(lid => { const l = S.lanc.find(x => x.id === lid); if (l && !l.pago && l.eventoId === id) excluir('lancamentos', lid); }); } }
+        excluir(b.dataset.col, id); fechar(); toast('Excluído');
+      }
       else { b.dataset.ok = '1'; b.textContent = 'Toque de novo para confirmar'; b.classList.add('rec2'); b.classList.remove('lin'); }
       break;
     case 'importar': executarImport(); break;
@@ -544,6 +595,20 @@ document.addEventListener('click', ev => {
     case 'reset': LS.del('vs_fb'); fechar(); signOut(auth).finally(() => location.reload()); break;
   }
 });
+
+function resumoValor() {
+  const f = sheet.querySelector('form[data-kind="evento"]'); if (!f) return;
+  const box = $('#entbox'), r = $('#resumoValor'), tem = f.temEntrada.checked;
+  if (box) box.style.display = tem ? '' : 'none';
+  const total = num(f.valorTotal.value), ent = tem ? num(f.entrada.value) : 0;
+  if (!r) return;
+  if (!(total > 0)) { r.textContent = ''; return; }
+  r.textContent = ent > 0
+    ? `Vai para o Faturamento: entrada de ${money(Math.min(ent, total))}${f.entradaPaga.checked ? ' (paga)' : ''} e restante de ${money(Math.max(0, total - ent))} com vencimento no dia da gravação.`
+    : `Vai para o Faturamento: ${money(total)} a receber, com vencimento no dia da gravação.`;
+}
+sheet.addEventListener('input', resumoValor);
+sheet.addEventListener('change', resumoValor);
 
 document.addEventListener('input', ev => {
   if (ev.target.id === 'busca') { S.busca = ev.target.value; render(); }
@@ -553,12 +618,23 @@ sheet.addEventListener('submit', ev => {
   ev.preventDefault();
   const f = ev.target, k = f.dataset.kind, id = f.dataset.id, d = Object.fromEntries(new FormData(f));
   if (k === 'evento') {
-    const base = { titulo: d.titulo.trim(), tipo: d.tipo, clienteId: d.clienteId, data: d.data, hora: d.hora, local: d.local.trim(), notas: d.notas.trim() };
-    if (id) { const old = S.agenda.find(x => x.id === id) || {}; salvar('agenda', id, { ...base, serie: old.serie || '', feito: !!d.feito }); }
-    else {
+    const total = num(d.valorTotal), tem = !!d.temEntrada && num(d.entrada) > 0;
+    const base = { titulo: d.titulo.trim(), tipo: d.tipo, clienteId: d.clienteId, data: d.data, hora: d.hora, local: d.local.trim(), notas: d.notas.trim(),
+      valorTotal: total, entrada: tem ? num(d.entrada) : 0, entradaData: tem ? (d.entradaData || hoje()) : '', entradaPaga: tem ? !!d.entradaPaga : false };
+    if (id) {
+      const old = S.agenda.find(x => x.id === id) || {};
+      const ev = { ...base, serie: old.serie || '', feito: !!d.feito, cobrancas: old.cobrancas || {} };
+      ev.cobrancas = sincronizarCobranca(id, ev);
+      salvar('agenda', id, ev);
+    } else {
       const rep = +d.repetir || 0, serie = rep ? novoId() : '';
-      for (let i = 0; i < Math.max(1, rep); i++) salvar('agenda', novoId() + i, { ...base, data: addDias(d.data, 7 * i), serie, feito: false });
-      if (rep) toast(`${rep} compromissos criados`);
+      for (let i = 0; i < Math.max(1, rep); i++) {
+        const eid = novoId() + i, ev = { ...base, data: addDias(d.data, 7 * i), serie, feito: false, cobrancas: {} };
+        if (i > 0) { ev.entrada = 0; ev.entradaData = ''; ev.entradaPaga = false; }
+        ev.cobrancas = sincronizarCobranca(eid, ev);
+        salvar('agenda', eid, ev);
+      }
+      if (rep) toast(`${rep} compromissos criados`); else if (total > 0) toast('Salvo e lançado no Faturamento');
     }
   } else if (k === 'cliente') {
     salvar('clientes', id || novoId(), { nome: d.nome.trim(), contato: d.contato.trim(), telefone: d.telefone.trim(), instagram: d.instagram.trim(), tipo: d.tipo, valor: num(d.valor), dia: Math.min(31, Math.max(1, parseInt(d.dia) || 10)), obs: d.obs.trim() });
