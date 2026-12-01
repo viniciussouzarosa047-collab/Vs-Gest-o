@@ -374,11 +374,47 @@ function formEvento(e = {}, novo = !e.id) {
       <label class="switch">Entrada já foi paga<input type="checkbox" name="entradaPaga" ${e.entradaPaga === false ? '' : 'checked'}></label>
     </div>
     <p class="nota" id="resumoValor"></p>
+    <button type="button" class="btn sec" data-a="calendario" style="margin:6px 0 12px">${ICON.agenda} Adicionar ao Calendário do iPhone</button>
+    <p class="nota" style="margin-top:-6px">O iPhone avisa às 08:00 do dia (ou 1 hora antes, se for antes das 8h).</p>
     ${novo ? `<label class="campo"><span>Repetir</span><select name="repetir"><option value="0">Não repetir</option><option value="4">Toda semana, por 4 semanas</option><option value="8">Toda semana, por 8 semanas</option><option value="12">Toda semana, por 12 semanas</option></select></label>` : `<label class="switch">Feito<input type="checkbox" name="feito" ${e.feito ? 'checked' : ''}></label>`}
     <button class="btn">Salvar</button>
     ${novo ? '' : btnExcluir('agenda', e.id)}
   </form>`);
   resumoValor();
+}
+
+/* ---------- calendário do iPhone (.ics) ---------- */
+const icsTxt = t => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsUTC = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+function gerarICS(e) {
+  const dia = e.data.replace(/-/g, ''), c = nomeCli(e.clienteId);
+  const linhas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//VS Gestao//PT-BR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+    `UID:${(e.id || novoId())}@vs-gestao`, `DTSTAMP:${icsUTC(new Date())}`];
+  let gatilho;
+  if (e.hora) {
+    const ini = new Date(`${e.data}T${e.hora}:00-03:00`), fim = new Date(ini.getTime() + 2 * 3600e3);
+    linhas.push(`DTSTART:${icsUTC(ini)}`, `DTEND:${icsUTC(fim)}`);
+    const [hh, mm] = e.hora.split(':').map(Number), antes = hh * 60 + mm - 8 * 60;
+    gatilho = antes > 0 ? `-PT${antes}M` : '-PT60M';
+  } else {
+    linhas.push(`DTSTART;VALUE=DATE:${dia}`, `DTEND;VALUE=DATE:${addDias(e.data, 1).replace(/-/g, '')}`);
+    gatilho = 'PT8H';
+  }
+  const desc = [c && 'Cliente: ' + c, +e.valorTotal > 0 && 'Valor: ' + money(e.valorTotal), e.notas].filter(Boolean).join('\n');
+  linhas.push(`SUMMARY:${icsTxt(e.titulo + (c ? ' · ' + c : ''))}`);
+  if (e.local) linhas.push(`LOCATION:${icsTxt(e.local)}`);
+  if (desc) linhas.push(`DESCRIPTION:${icsTxt(desc)}`);
+  linhas.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsTxt('Hoje: ' + e.titulo)}`, `TRIGGER:${gatilho}`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR');
+  return linhas.join('\r\n') + '\r\n';
+}
+function abrirCalendario(e) {
+  if (!e.titulo || !/^\d{4}-\d{2}-\d{2}$/.test(e.data || '')) { toast('Preencha o nome e a data primeiro'); return; }
+  const ics = gerarICS(e);
+  try { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); }
+  catch {
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'compromisso.ics'; document.body.appendChild(a); a.click(); a.remove();
+  }
 }
 
 function formCliente(c = {}) {
@@ -477,7 +513,7 @@ function ajustes() {
     <div id="impprev"></div>
     <button class="btn sec" data-a="sair" style="margin-top:22px">Sair desta conta</button>
     ${window.APP_CONFIG && window.APP_CONFIG.firebase ? '' : `<button class="btn lin" data-a="reset" style="margin-top:10px">Trocar banco de dados</button>`}
-    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.3</p>`);
+    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.4</p>`);
 }
 
 function escolhaNovo() {
@@ -591,6 +627,12 @@ document.addEventListener('click', ev => {
       else { b.dataset.ok = '1'; b.textContent = 'Toque de novo para confirmar'; b.classList.add('rec2'); b.classList.remove('lin'); }
       break;
     case 'importar': executarImport(); break;
+    case 'calendario': {
+      const f = sheet.querySelector('form[data-kind="evento"]'); if (!f) break;
+      const old = S.agenda.find(x => x.id === f.dataset.id) || {};
+      abrirCalendario({ id: f.dataset.id || '', titulo: f.titulo.value.trim(), data: f.data.value, hora: f.hora.value, local: f.local.value.trim(), notas: f.notas.value.trim(), clienteId: f.clienteId.value, valorTotal: num(f.valorTotal.value) || old.valorTotal || 0 });
+      break;
+    }
     case 'sair': fechar(); signOut(auth); break;
     case 'reset': LS.del('vs_fb'); fechar(); signOut(auth).finally(() => location.reload()); break;
   }
