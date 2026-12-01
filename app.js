@@ -410,11 +410,10 @@ function gerarICS(e) {
 function abrirCalendario(e) {
   if (!e.titulo || !/^\d{4}-\d{2}-\d{2}$/.test(e.data || '')) { toast('Preencha o nome e a data primeiro'); return; }
   const ics = gerarICS(e);
-  try { location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); }
-  catch {
-    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-    const a = document.createElement('a'); a.href = url; a.download = 'compromisso.ics'; document.body.appendChild(a); a.click(); a.remove();
-  }
+  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(ics))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const url = `${location.origin}/cal/#${b64}`;
+  const w = window.open(url, '_blank');
+  if (!w) location.href = url;
 }
 
 function formCliente(c = {}) {
@@ -513,7 +512,7 @@ function ajustes() {
     <div id="impprev"></div>
     <button class="btn sec" data-a="sair" style="margin-top:22px">Sair desta conta</button>
     ${window.APP_CONFIG && window.APP_CONFIG.firebase ? '' : `<button class="btn lin" data-a="reset" style="margin-top:10px">Trocar banco de dados</button>`}
-    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.4</p>`);
+    <p class="nota" style="text-align:center;margin-top:18px">VS Gestão · versão 1.5</p>`);
 }
 
 function escolhaNovo() {
